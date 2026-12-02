@@ -3,23 +3,29 @@ const Post = require("../models/post");
 const postRouter = express.Router();
 const { userAuth } = require("../middlewares/auth");
 
+// CREATE POST
 postRouter.post("/post", userAuth, async (req, res) => {
   try {
     const { title, content } = req.body;
     const createdBy = req.user._id;
 
+    if (!title?.trim() || !content?.trim()) {
+      return res.status(400).json({
+        message: "Title and content are required.",
+      });
+    }
+
     const newPost = new Post({
-      title,
-      content,
+      title: title.trim(),
+      content: content.trim(),
       createdBy,
     });
 
     await newPost.save();
 
-    // Populate author details before sending the new post
     await newPost.populate(
       "createdBy",
-      "firstName lastName profilePic",
+      "firstName lastName profilePic"
     );
 
     res.status(201).json(newPost);
@@ -27,71 +33,109 @@ postRouter.post("/post", userAuth, async (req, res) => {
     console.error("CREATE POST ERROR:", err);
 
     res.status(500).json({
-      error: "Failed to create Post",
+      message: "Failed to create post.",
     });
   }
 });
 
+// GET ALL POSTS
 postRouter.get("/post", userAuth, async (req, res) => {
   try {
-    const posts = await Post.find({}).populate(
-      "createdBy",
-      "firstName lastName profilePic",
-    );
-    res.send(posts);
+    const posts = await Post.find({})
+      .populate("createdBy", "firstName lastName profilePic")
+      .sort({ createdAt: -1 });
+
+    res.status(200).json(posts);
   } catch (err) {
-    res.status(400).send("ERRROR" + err.message);
+    console.error("GET POSTS ERROR:", err);
+
+    res.status(500).json({
+      message: "Failed to fetch posts.",
+    });
   }
 });
 
+// GET SINGLE POST
 postRouter.get("/post/:postId", userAuth, async (req, res) => {
   try {
     const { postId } = req.params;
-    const post = await Post.findById(postId)
-      .select("title content createdBy")
-      .populate("createdBy", "firstName lastName");
+
+    const post = await Post.findById(postId).populate(
+      "createdBy",
+      "firstName lastName profilePic"
+    );
+
     if (!post) {
-      return res.status(404).json("Post Not Found");
+      return res.status(404).json({
+        message: "Post not found.",
+      });
     }
 
     res.status(200).json({
-      message: "Post Fetched Successfull",
+      message: "Post fetched successfully.",
       data: post,
     });
   } catch (err) {
-    res.status(400).send("ERROR" + err.message);
+    console.error("GET SINGLE POST ERROR:", err);
+
+    res.status(500).json({
+      message: "Failed to fetch post.",
+    });
   }
 });
 
+// UPDATE POST
 postRouter.patch("/post/:postId", userAuth, async (req, res) => {
   try {
     const { postId } = req.params;
     const { title, content } = req.body;
 
+    if (!title?.trim() || !content?.trim()) {
+      return res.status(400).json({
+        message: "Title and content are required.",
+      });
+    }
+
     const post = await Post.findById(postId);
 
     if (!post) {
-      return res.status(404).json("Post Not Found");
+      return res.status(404).json({
+        message: "Post not found.",
+      });
     }
 
-    if (!post.createdBy.equals(req.user._id)) {
-      return res.status(403).json("Edit Post");
+    // Check post ownership
+    if (String(post.createdBy) !== String(req.user._id)) {
+      return res.status(403).json({
+        message: "You are not authorized to edit this post.",
+      });
     }
 
-    post.title = title;
-    post.content = content;
+    post.title = title.trim();
+    post.content = content.trim();
 
     await post.save();
 
+    // IMPORTANT: Populate author details after updating.
+    await post.populate(
+      "createdBy",
+      "firstName lastName profilePic"
+    );
+
     res.status(200).json({
-      message: "Post Updated Successfully",
+      message: "Post updated successfully.",
       data: post,
     });
   } catch (err) {
-    res.status(400).json("ERROR " + err.message);
+    console.error("UPDATE POST ERROR:", err);
+
+    res.status(500).json({
+      message: "Failed to update post.",
+    });
   }
 });
 
+// DELETE POST
 postRouter.delete("/post/:postId", userAuth, async (req, res) => {
   try {
     const { postId } = req.params;
@@ -99,20 +143,30 @@ postRouter.delete("/post/:postId", userAuth, async (req, res) => {
     const post = await Post.findById(postId);
 
     if (!post) {
-      return res.status(404).json("Post Not Found");
+      return res.status(404).json({
+        message: "Post not found.",
+      });
     }
 
-    if (!post.createdBy.equals(req.user._id)) {
-      return res.status(403).json("Deelete The Post");
+    // Check post ownership
+    if (String(post.createdBy) !== String(req.user._id)) {
+      return res.status(403).json({
+        message: "You are not authorized to delete this post.",
+      });
     }
 
     await Post.findByIdAndDelete(postId);
 
     res.status(200).json({
-      message: "Post Deleted Successfully",
+      message: "Post deleted successfully.",
     });
   } catch (err) {
-    res.status(400).json("ERROR " + err.message);
+    console.error("DELETE POST ERROR:", err);
+
+    res.status(500).json({
+      message: "Failed to delete post.",
+    });
   }
 });
+
 module.exports = postRouter;
